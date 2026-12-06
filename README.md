@@ -34,6 +34,21 @@ Copy this folder, or extract `OpsBeacon-Live-Portable.zip`, to a writable folder
 
 The archive excludes this laptop's reports, event data, jobs and runtime logs. Generate a fresh archive with `Build-Portable.ps1`. The working folder retains assessment data under `reports/` and `jobs/`; treat exported reports and copied working folders as operational data.
 
+After a browser download and Explorer extraction, run `Start-OpsBeacon.cmd` normally.
+Startup automatically removes Windows download-blocking metadata from this folder's
+bundled scripts and DLLs before importing Pode. No manual Unblock step, administrator
+access, certificate trust change or persistent PowerShell execution-policy change is
+required. The launcher uses `-ExecutionPolicy Bypass` only for its PowerShell process.
+Extract to a writable folder; startup reports the file path if preparation fails.
+
+An investigation retains the selected occurrence in both its summary and chronological
+timeline. Computer, log and record ID identify the occurrence, so other records with
+the same Event ID remain separate. If the follow-up query omits it (for example due
+to the result cap or log rollover), the earlier collected evidence stays visible and
+the report retains the coverage warning. Truncated queries remain marked incomplete.
+Windows event queries can return usable records alongside provider-resource errors.
+Those records are retained and the affected log is marked as partial coverage.
+
 
 ## Local opt-in Authenticode build
 

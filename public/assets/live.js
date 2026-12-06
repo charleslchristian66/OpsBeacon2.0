@@ -3,6 +3,7 @@ import {createLiveReport,refreshLiveReport} from './live-report.js';
 import {reportErrorGroups} from './event-summary.js';
 import {formatTargetTime,reportTimeZone} from './time-display.js';
 import {lookupKB,renderKBResult} from './kb-lookup.js';
+import {sameOccurrence,investigationTimeline} from './event-timeline.js';
 installReportStyles();
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const headers={'Content-Type':'application/json; charset=utf-8','X-OpsBeacon-Live':'1'};
@@ -99,9 +100,10 @@ $('occurrences').onclick=async event=>{
     const logs=['System','Application',...(selectedLogs().includes('Microsoft-Windows-FailoverClustering/Operational')||anchor.log==='Microsoft-Windows-FailoverClustering/Operational'?['Microsoft-Windows-FailoverClustering/Operational']:[])];
     const state=await collect('events',{...reportTarget(),start:start.toISOString(),end:end.toISOString(),logs},$('event-status'));
     const result=state.result,errors=result.searches.filter(s=>s.status!=='Collected').map(s=>({scope:`${s.node} / ${s.log}`,error:s.error}));
-    const coverage=result.events.some(e=>e.key===anchor.key)?[]:[{scope:'Selected event occurrence',reason:'The selected occurrence was not returned by the follow-up query. Review truncation, log rollover and access; the original anchor is preserved separately.'}];
-    report.EventInvestigations.push({id:crypto.randomUUID(),assessmentId:report.AssessmentId,mode:'live',anchor,window:{beforeHours:2,afterHours:2,start:start.toISOString(),end:end.toISOString()},displayTimeZone:result.targetTimeZone?.id??anchor.originalTimeZone??'UTC',targetTimeZone:result.targetTimeZone,collectedAt:result.collectedAt,investigatedAt:new Date().toISOString(),logsSearched:result.searches.map(s=>s.log),nodesSearched:[result.source],searches:result.searches,timeline:result.events,totalMatching:result.totalMatchingAtLeast,maxEvents:config.events.maxEvents,truncated:result.truncated,incompleteFollowUp:+end>Date.parse(result.collectedAt),errors,coverage,interpretation:'Time proximity does not establish cause. Scope is the assessed computer.'});
-    refreshLiveReport(report);render();await save();$('event-status').textContent=`Investigation report created · ${result.events.length} timeline events${result.truncated?' · result cap reached — incomplete timeline':''}. Open its report below to read, download JSON, or print to PDF.`;$('investigation-reports').scrollIntoView({block:'start',behavior:'smooth'});
+    const coverage=result.events.some(e=>sameOccurrence(e,anchor))?[]:[{scope:'Selected event occurrence',reason:'The selected occurrence was not returned by the follow-up query. Review truncation, log rollover and access; its previously collected evidence is retained in the summary and timeline.'}];
+    const timeline=investigationTimeline(result.events,anchor);
+    report.EventInvestigations.push({id:crypto.randomUUID(),assessmentId:report.AssessmentId,mode:'live',anchor,window:{beforeHours:2,afterHours:2,start:start.toISOString(),end:end.toISOString()},displayTimeZone:result.targetTimeZone?.id??anchor.originalTimeZone??'UTC',targetTimeZone:result.targetTimeZone,collectedAt:result.collectedAt,investigatedAt:new Date().toISOString(),logsSearched:result.searches.map(s=>s.log),nodesSearched:[result.source],searches:result.searches,timeline,totalMatching:Math.max(result.totalMatchingAtLeast,timeline.length),maxEvents:config.events.maxEvents,truncated:result.truncated,incompleteFollowUp:+end>Date.parse(result.collectedAt),errors,coverage,interpretation:'Time proximity does not establish cause. Scope is the assessed computer.'});
+    refreshLiveReport(report);render();await save();$('event-status').textContent=`Investigation report created · ${timeline.length} timeline events${result.truncated?' · result cap reached — incomplete timeline':''}. Open its report below to read, download JSON, or print to PDF.`;$('investigation-reports').scrollIntoView({block:'start',behavior:'smooth'});
   }catch(e){showError(e.message);$('event-status').textContent='Investigation failed.';}finally{setBusy(false);}
 };
 $('download-readable').onclick=()=>downloadReadableReport(report);

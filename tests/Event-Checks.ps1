@@ -40,7 +40,7 @@ if($summary.groups.Count){
     Check 'Summary group resolves only matching error occurrences' ($occurrences.events.Count -gt 0 -and @($occurrences.events | Where-Object {$_.provider -ne $group.provider -or $_.eventId -ne $group.eventId -or $_.log -ne $group.log -or $_.severity -notin @('Critical','Error')}).Count -eq 0)
     $anchor=$occurrences.events[-1];$center=[datetime]::Parse($anchor.timestamp).ToUniversalTime()
     $timeline=Read-BeaconEvents @{start=$center.AddHours(-2).ToString('o');end=$center.AddHours(2).ToString('o');logs=@('System','Application');maxEvents=5000}
-    Check 'Cross-log timeline preserves the selected occurrence' (@($timeline.events | Where-Object key -eq $anchor.key).Count -eq 1)
+    Check 'Cross-log timeline preserves the selected occurrence' (@($timeline.events | Where-Object {$_.server -eq $anchor.server -and $_.log -eq $anchor.log -and $_.recordId -eq $anchor.recordId}).Count -eq 1)
     Check 'Timeline stays within plus or minus two hours' (@($timeline.events | Where-Object {[datetime]::Parse($_.timestamp).ToUniversalTime() -lt $center.AddHours(-2) -or [datetime]::Parse($_.timestamp).ToUniversalTime() -gt $center.AddHours(2)}).Count -eq 0)
     Check 'Timeline queries both logs without severity or ID filtering' ($timeline.searches.Count -eq 2 -and -not $timeline.errorsOnly -and $null -eq $timeline.eventId -and -not $timeline.provider)
     $limited=Read-BeaconEvents @{start=$center.AddHours(-2).ToString('o');end=$center.AddHours(2).ToString('o');logs=@('System','Application');maxEvents=1}
@@ -54,5 +54,24 @@ foreach($name in @("Missing'Publisher",'Missing"Publisher',"Missing'And`"Publish
     $absent=Read-BeaconEvents @{start=$end.AddMinutes(-5).ToString('o');end=$end.ToString('o');logs=@('System');provider=$name;maxEvents=5}
     Check "Quoted missing source is an exact empty search: $name" ($absent.events.Count -eq 0 -and @($absent.searches | Where-Object status -ne 'Collected').Count -eq 0)
 }
+foreach($log in @('Application','System')){
+    $native=Get-WinEvent -LogName $log -MaxEvents 1 -ErrorAction Stop
+    $center=$native.TimeCreated.ToUniversalTime()
+    $follow=Read-BeaconEvents @{start=$center.AddHours(-2).ToString('o');end=$center.AddHours(2).ToString('o');logs=@('System','Application');maxEvents=5000}
+    Check "$log selected record survives a cross-log investigation" (@($follow.events | Where-Object {$_.server -eq $source -and $_.log -eq $log -and $_.recordId -eq $native.RecordId}).Count -eq 1)
+}
+# Deterministically reproduce valid output plus a nonterminating provider error.
+function Get-WinEvent {
+    [CmdletBinding()]param($ListLog,$FilterHashtable,$LogName,$FilterXPath,$MaxEvents)
+    if($ListLog){return [pscustomobject]@{LogName=$ListLog}}
+    Write-Error 'Provider resource could not be loaded' -ErrorId ProviderResourceUnavailable
+    [pscustomobject]@{ProviderName='Example';RecordId=42;Id=1022;TimeCreated=[datetime]::UtcNow;Level=2;Message='Stored evidence';Properties=@()}
+}
+try{
+    $partial=Read-BeaconEvents @{start=[datetime]::UtcNow.AddMinutes(-1).ToString('o');end=[datetime]::UtcNow.AddMinutes(1).ToString('o');logs=@('Application');maxEvents=5000}
+    Check 'Provider error retains returned records and partial coverage' ($partial.events.Count -eq 1 -and $partial.events[0].recordId -eq 42 -and $partial.searches[0].status -eq 'Partial' -and $partial.searches[0].error -like '*Provider resource*')
+    $partialSummary=Read-BeaconErrorSummary @{start=[datetime]::UtcNow.AddMinutes(-1).ToString('o');end=[datetime]::UtcNow.AddMinutes(1).ToString('o');summaryLimit=20000}
+    Check 'Provider error retains summary evidence and partial coverage' ($partialSummary.groups.Count -eq 2 -and @($partialSummary.searches | Where-Object status -eq 'Partial').Count -eq 2)
+}finally{Remove-Item Function:\Get-WinEvent}
 $checks | ConvertTo-Json | Set-Content (Join-Path $PSScriptRoot 'event-results.json') -Encoding UTF8
 $checks | ForEach-Object {[pscustomobject]$_} | Format-Table -AutoSize
