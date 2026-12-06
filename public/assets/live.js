@@ -2,13 +2,14 @@ import {installReportStyles,renderReport,downloadReadableReport,assessmentName} 
 import {createLiveReport,refreshLiveReport} from './live-report.js';
 import {reportErrorGroups} from './event-summary.js';
 import {formatTargetTime,reportTimeZone} from './time-display.js';
+import {lookupKB,renderKBResult} from './kb-lookup.js';
 installReportStyles();
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const headers={'Content-Type':'application/json; charset=utf-8','X-OpsBeacon-Live':'1'};
 let config,localTarget,report=null,busy=false,searchResults=[];
 async function json(url,options){const response=await fetch(url,options);const value=await response.json();if(!response.ok)throw Error(value.Error??`Request failed (${response.status})`);return value;}
 function showError(message){$('notice').hidden=false;$('notice').textContent=message;}
-function setBusy(value){busy=value;for(const id of ['inspect','search-events'])$(id).disabled=value;document.querySelectorAll('[data-investigate],[data-error-group]').forEach(b=>b.disabled=value);$('inspect-form').setAttribute('aria-busy',String(value));}
+function setBusy(value){busy=value;for(const id of ['inspect','search-events','lookup-kb'])$(id).disabled=value;document.querySelectorAll('[data-investigate],[data-error-group]').forEach(b=>b.disabled=value);$('inspect-form').setAttribute('aria-busy',String(value));$('kb-form').setAttribute('aria-busy',String(value));}
 async function collect(action,body,status){
   const job=await json(`/api/jobs/${action}`,{method:'POST',headers,body:JSON.stringify(body)}),start=Date.now();
   for(;;){
@@ -35,6 +36,16 @@ function renderOccurrences(items,zone=reportTimeZone(report)){
 }
 function reportTarget(){return {target:report.Target,execution:report.Options.execution};}
 function selectedLogs(){return [...document.querySelectorAll('.event-log:checked')].map(e=>e.value);}
+$('kb-form').onsubmit=async event=>{
+  event.preventDefault();if(busy)return;setBusy(true);
+  const execution=$('execution').value,target=execution==='local'?localTarget:$('target').value.trim();
+  $('kb-result').hidden=true;$('kb-progress').textContent=`Looking up KB on ${target??'unavailable target'}...`;
+  try{
+    const result=await lookupKB($('kb-number').value,target,execution,collect,$('kb-progress'));
+    $('kb-result').innerHTML=renderKBResult(result,target);$('kb-result').hidden=false;
+    $('kb-progress').textContent=`${result.status} · ${target??'unavailable target'}`;
+  }finally{setBusy(false);}
+};
 $('execution').onchange=()=>{$('target').readOnly=$('execution').value==='local';$('target').value=$('execution').value==='local'?'localhost':'';};
 $('profile').onchange=()=>{
   $('sql').checked=$('profile').value==='Database Server';$('cluster').checked=$('profile').value==='Cluster Node';
@@ -97,4 +108,4 @@ $('download-readable').onclick=()=>downloadReadableReport(report);
 $('print-report').onclick=()=>window.print();
 $('download-json').onclick=()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=`OpsBeacon-${report.AssessmentId}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);};
 try{const info=await json('/api/config');config=info.config;localTarget=info.target;$('target').value='localhost';$('identity').textContent=`This computer: ${info.target} · Running as ${info.identity}`;$('destinations').value=`127.0.0.1, ${location.port}, http`;}
-catch(e){showError(e.message);$('inspect').disabled=true;}
+catch(e){showError(e.message);$('inspect').disabled=true;$('lookup-kb').disabled=true;}

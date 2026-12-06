@@ -3,6 +3,7 @@ function Assert-BeaconRequest($Request) {
     if($hostHeader -notmatch '^(127\.0\.0\.1|localhost):[0-9]{1,5}$' -or $Request.Headers['X-OpsBeacon-Live'] -ne '1' -or ($origin -and $origin -ne "http://$hostHeader")) {throw 'A same-origin Ops Beacon request is required.'}
 }
 function ConvertTo-BeaconRequest($Data,$Root,[string]$Action) {
+    if($Action -notin @('assess','events','kbLookup')){throw 'Unknown collection action.'}
     $config=Get-Content -LiteralPath (Join-Path $Root 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $target=[string]$Data.target
     if($target -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,252}$'){throw 'Enter a Windows computer name, FQDN or IPv4 address.'}
@@ -26,6 +27,12 @@ function ConvertTo-BeaconRequest($Data,$Root,[string]$Action) {
         $destinations+=@{host=[string]$d.host;port=$port;protocol=[string]$d.protocol}
     }
     $query=$null
+    if($Action -eq 'kbLookup'){
+        $query=@{kbNumber=$Data.kbNumber}
+        # A lookup does not run assessment probes or event-history collection.
+        foreach($name in @('sql','cluster','events','connectivity')){$options[$name]=$false}
+        $destinations=@()
+    }
     if($Action -eq 'events'){
         $begin=[datetime]::MinValue;$end=[datetime]::MinValue
         if(-not [datetime]::TryParse([string]$Data.start,[ref]$begin) -or -not [datetime]::TryParse([string]$Data.end,[ref]$end)){throw 'Invalid event time range.'}

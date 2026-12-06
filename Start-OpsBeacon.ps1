@@ -40,7 +40,7 @@ Start-PodeServer -RootPath $PSScriptRoot -Threads $WorkerThreads -ConfigFile $se
         try{
             Import-Module (Join-Path (Get-PodeServerPath) 'src/Api.psm1') -Force
             Assert-BeaconRequest $WebEvent.Request
-            $action=[string]$WebEvent.Parameters.action;if($action -notin @('assess','events')){throw 'Unknown collection action.'}
+            $action=[string]$WebEvent.Parameters.action;if($action -notin @('assess','events','kbLookup')){throw 'Unknown collection action.'}
             if($WebEvent.Request.ContentLength -gt 65536){throw 'Collection request exceeds 64 KB.'}
             $data=$WebEvent.Data;$root=Get-PodeServerPath
             $job=Lock-PodeObject -Object $PodeContext.Threading.Lockables.Global -Return -ScriptBlock {New-BeaconJob $data $root $action}

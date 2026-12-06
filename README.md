@@ -92,6 +92,36 @@ Run existing tests and launch/stop smoke checks from the extracted deployment.
 Keep verification results outside the archive. Staging is retained for review;
 remove your own staging folder after verification if no longer needed.
 
+## Installed Windows KB lookup (PowerShell)
+
+From this folder, use Windows PowerShell 5.1:
+
+```powershell
+# The KB prefix is optional and case-insensitive.
+.\src\Find-InstalledKB.ps1 -KB 'KB5132688'
+.\src\Find-InstalledKB.ps1 -KB '5132688'
+# Use an already authorized Windows remoting target and your Windows identity.
+.\src\Find-InstalledKB.ps1 -KB '5132688' -Execution remote -Target 'server.example.com'
+```
+
+The command accepts a positive number of 1 to 10 digits, without leading zeroes,
+and matches only the exact normalized ID. Results distinguish `Found`, `NotFound`,
+`InvalidInput`, and `UnableToVerify`. They include the actual collection source,
+query time, inventory coverage, matching records, and installation date when
+available. A date missing from the inventory stays unavailable.
+
+This is a read-only query of `Get-HotFix` / `Win32_QuickFixEngineering`, not event
+history. That inventory does not cover every Windows update type or MSI update.
+`NotFound` means no match in the inventory queried; it does not prove an update
+is absent from the computer. Collection or remoting failure returns
+`UnableToVerify` and never falls back to inspecting the portal computer.
+The command writes only local job evidence using the existing job pipeline;
+the portal UI does not yet expose this lookup.
+
+Run [the lookup checks](./tests/KB-Checks.ps1) with
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\KB-Checks.ps1`.
+Fixtures and results go to a fresh temporary directory by default.
+
 ## Assessments
 
 Select a server profile to choose recommended checks, then adjust the optional capabilities for the inspected server:
@@ -145,3 +175,7 @@ The **System and Application error summary** scans the last 24 hours for Critica
 Select a group to retrieve its error occurrences, then select **Investigate ±2 hours** on a specific timestamp/record. The timeline collects both System and Application logs, across all sources, severities and Event IDs, from two hours before to two hours after that occurrence. The optional clustering-log checkbox includes that log too. Each query returns at most 5,000 events across the selected logs; limits and unavailable logs are disclosed. A future portion of the window remains incomplete until those events exist. Full messages are preserved up to the existing 12,000-character limit per message.
 
 Open the created investigation report to read the chronological timeline, download its indented JSON evidence, download a standalone readable HTML report, or **Print / Save as PDF**. JSON keeps the selected anchor, actual source, UTC boundaries, log coverage and returned events. Reports use VS Code Dark+ colors on screen and a white background on paper. Saved report links require this portal and the local reports folder; downloaded HTML works independently.
+
+## Portal KB lookup
+
+On the live portal, select the collection location and computer name, then use **Look up an installed KB**. Enter `KB5132688` or `5132688`. The result shows the exact normalized ID, evidence source computer, query time, inventory coverage and installation date when supplied. **No match in the queried inventory** does not prove an update is absent; Get-HotFix does not enumerate all update types. Invalid input does not start collection. Collection or transport failures show **Unable to verify**. The lookup uses the existing authenticated target worker and never falls back from a remote target to this computer. Assessment and event-history reports remain separate.
