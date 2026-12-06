@@ -1,3 +1,57 @@
+function ConvertTo-BeaconKBId {
+    param([object]$KB)
+    # Keep the identifier as text; substring searches and numeric coercion can
+    # silently match a different KB. Whitespace and prefix case are harmless.
+    if($null -eq $KB -or $KB -is [bool] -or $KB -is [array]){return $null}
+    $text=([string]$KB).Trim()
+    if($text -match '\A(?:KB)?([1-9][0-9]{0,9})\z'){return 'KB'+$Matches[1]}
+    return $null
+}
+
+function Read-BeaconInstalledKB {
+    [CmdletBinding()]
+    param([object]$KB,[scriptblock]$ReadInventory)
+    $ErrorActionPreference='Stop'
+    $id=ConvertTo-BeaconKBId $KB
+    $result=[ordered]@{
+        requestedKB=if($null -eq $KB){$null}else{[string]$KB};normalizedKB=$id
+        status='InvalidInput';installed=$null;source=$null;queriedAtUtc=$null
+        inventorySource='Get-HotFix / Win32_QuickFixEngineering'
+        coverage='NotQueried';inventoryCount=$null;matches=@();error=$null
+        coverageNote='Only the installed hotfix inventory exposed by Win32_QuickFixEngineering is queried. It does not enumerate every Windows update type, MSI update, or update history. No match does not prove an update is absent from the computer.'
+    }
+    if(-not $id){$result.error='Enter a positive KB number of 1 to 10 digits, with or without KB (no leading zeroes).';return [pscustomobject]$result}
+    $result.source=[Environment]::MachineName
+    $result.queriedAtUtc=[datetime]::UtcNow.ToString('o')
+    if(-not $ReadInventory){$ReadInventory={Get-HotFix -ErrorAction Stop}}
+    try{
+        # Materialize the whole query before deciding NotFound. Partial output
+        # followed by a collection error must never become absence evidence.
+        $inventory=@(& $ReadInventory)
+        $found=New-Object 'Collections.Generic.List[object]'
+        foreach($entry in $inventory){
+            if($null -eq $entry -or -not (ConvertTo-BeaconKBId $entry.HotFixID)){throw 'The installed-update inventory returned an invalid HotFixID.'}
+            $entryId=ConvertTo-BeaconKBId $entry.HotFixID
+            if($entryId -cne $id){continue}
+            $date=$null;$dateNote=$null
+            try{
+                $installedOn=$entry.InstalledOn
+                if($installedOn -is [datetime]){$date=$installedOn.ToString('yyyy-MM-dd')}
+                elseif(-not [string]::IsNullOrWhiteSpace([string]$installedOn)){$date=[string]$installedOn}
+                else{$dateNote='Installation date was not supplied by the inventory.'}
+            }catch{$dateNote='Installation date could not be read from the inventory.'}
+            $found.Add([pscustomobject]@{kbId=$entryId;installedOn=$date;installationDateNote=$dateNote;description=[string]$entry.Description})
+        }
+        $result.inventoryCount=$inventory.Count;$result.coverage='Collected';$result.matches=@($found.ToArray())
+        $result.installed=$found.Count -gt 0
+        $result.status=if($result.installed){'Found'}else{'NotFound'}
+    }catch{
+        $result.status='UnableToVerify';$result.coverage='Unavailable';$result.error=$_.Exception.Message
+        $result.installed=$null;$result.matches=@();$result.inventoryCount=$null
+    }
+    [pscustomobject]$result
+}
+
 function Read-BeaconVolumes {
     $volumes=New-Object 'Collections.Generic.List[object]'
     $errors=New-Object 'Collections.Generic.List[object]'
@@ -154,4 +208,4 @@ function Invoke-BeaconLocalCollection {
         Coverage='Timestamped local samples; CPU and system-volume latency use counter deltas. Memory is the sample mean. Capacity covers mounted volumes, including folder mounts and network drives visible to this execution identity. Unmounted partitions are excluded. Short observations do not establish sustained conditions.'
     }
 }
-Export-ModuleMember -Function Invoke-BeaconLocalCollection
+Export-ModuleMember -Function Invoke-BeaconLocalCollection,ConvertTo-BeaconKBId,Read-BeaconInstalledKB

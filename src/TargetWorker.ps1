@@ -263,6 +263,7 @@ function Read-BeaconCluster($Options,$Rules) {
     }catch{[pscustomobject]@{discoveryError=$_.Exception.Message;status='Not Assessed'}}
 }
 
+if($Request.action -eq 'kbLookup') { Read-BeaconInstalledKB -KB $Request.query.kbNumber; return }
 if($Request.action -eq 'events') { Read-BeaconEvents $Request.query; return }
 $sqlConnection=$null;$sqlSamples=New-Object 'Collections.Generic.List[object]'
 if($Request.options.sql){try{$sqlConnection=Open-BeaconSql $Request.options.sqlInstance}catch{Add-Issue 'SQL Server' $_.Exception.Message}}
