@@ -72,7 +72,10 @@ function Read-BeaconEvents($Query) {
                 $records=@(Get-WinEvent -FilterHashtable $filter -MaxEvents ($limit+1) -ErrorAction SilentlyContinue -ErrorVariable eventErrors)
             }
             $realErrors=@($eventErrors | Where-Object {$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*'})
-            if($realErrors.Count) { throw $realErrors[0] }
+            # Get-WinEvent can return valid records alongside a provider-resource
+            # error. Preserve that evidence and report partial coverage instead
+            # of dropping the entire log (including the selected occurrence).
+            $collectionError=if($realErrors.Count){($realErrors | ForEach-Object {$_.Exception.Message} | Select-Object -Unique) -join '; '}else{$null}
             if($records.Count -gt $limit){$truncated=$true}
             foreach($e in @($records | Select-Object -First $limit)) {
                 $message='';try{$message=[string]$e.Message}catch{$message='Event message could not be formatted.'}
@@ -84,7 +87,7 @@ function Read-BeaconEvents($Query) {
                 $severity=switch([int]$e.Level){1{'Critical'}2{'Error'}3{'Warning'}4{'Information'}5{'Verbose'}default{'Information'}}
                 $items.Add([pscustomobject]@{key="$source|$log|$($e.ProviderName)|$($e.RecordId)";server=$source;log=$log;provider=$e.ProviderName;eventId=$e.Id;recordId=$e.RecordId;timestamp=$e.TimeCreated.ToUniversalTime().ToString('o');originalTimestamp=([DateTimeOffset]$e.TimeCreated).ToString('o');originalTimeZone=[TimeZoneInfo]::Local.Id;severity=$severity;message=$message;simulated=$false})
             }
-            $coverage.Add([pscustomobject]@{node=$source;log=$log;status='Collected';error=$null;matchingAtLeast=$records.Count;truncated=($records.Count -gt $limit)})
+            $coverage.Add([pscustomobject]@{node=$source;log=$log;status=if($collectionError){'Partial'}else{'Collected'};error=$collectionError;matchingAtLeast=$records.Count;truncated=($records.Count -gt $limit)})
         } catch { $coverage.Add([pscustomobject]@{node=$source;log=$log;status='Not Assessed';error=$_.Exception.Message}) }
     }
     $ordered=@($items.ToArray() | Sort-Object timestamp -Descending)
@@ -102,7 +105,7 @@ function Read-BeaconErrorSummary($Query) {
             $filter=@{LogName=$log;StartTime=$begin.ToLocalTime();EndTime=$end.ToLocalTime();Level=@(1,2)}
             $records=@(Get-WinEvent -FilterHashtable $filter -MaxEvents ($limit+1) -ErrorAction SilentlyContinue -ErrorVariable eventErrors)
             $realErrors=@($eventErrors | Where-Object {$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*'})
-            if($realErrors.Count){throw $realErrors[0]}
+            $collectionError=if($realErrors.Count){($realErrors | ForEach-Object {$_.Exception.Message} | Select-Object -Unique) -join '; '}else{$null}
             foreach($e in @($records | Select-Object -First $limit)){
                 $key="$log|$($e.ProviderName)|$($e.Id)";$time=$e.TimeCreated.ToUniversalTime().ToString('o')
                 if(-not $groups.ContainsKey($key)){
@@ -113,7 +116,7 @@ function Read-BeaconErrorSummary($Query) {
                 }
                 $groups[$key].count++;$groups[$key].firstSeen=$time
             }
-            $coverage.Add([pscustomobject]@{node=$source;log=$log;status='Collected';error=$null;matchingAtLeast=$records.Count;truncated=($records.Count -gt $limit)})
+            $coverage.Add([pscustomobject]@{node=$source;log=$log;status=if($collectionError){'Partial'}else{'Collected'};error=$collectionError;matchingAtLeast=$records.Count;truncated=($records.Count -gt $limit)})
         }catch{$coverage.Add([pscustomobject]@{node=$source;log=$log;status='Not Assessed';error=$_.Exception.Message;truncated=$false})}
     }
     $sorted=@($groups.Values | Sort-Object log,provider,eventId)

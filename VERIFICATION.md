@@ -1,5 +1,46 @@
 # Live portable build verification
 
+## Hub issue 3 verification — 2026-12-05
+
+Tracked handoff: [atlas-orion-hub issue 3](https://github.com/charleslchristian66/atlas-orion-hub/issues/3).
+The fetched `main` at `5bb257e` already contained the KB lookup merge and had no
+file differences from `Feature/KBLookup` at `005c40a`. These fixes use a separate
+branch; no merge or release was performed.
+
+The reported Application record 36451 (.NET Runtime 1022, 8:46:12 PM Eastern)
+was reproduced on Windows. The combined query returned valid Application records
+and a nonterminating provider-resource error. Previously that error discarded the
+Application log's returned evidence. Collection now retains those records with
+partial coverage. The shared timeline retains the selected evidence and deduplicates
+by computer/log/record ID, including when caps or rollover omit it from a later query.
+
+Completed checks on Windows PowerShell 5.1:
+
+- 30 event collector checks, including real Application/System cross-log queries
+  and deterministic valid-output-plus-provider-error regressions.
+- 23 browser timeline checks for identity, chronological insertion, both highlights,
+  saved reports, HTML export, retained warnings and unchanged stored evidence.
+- 32 KB PowerShell checks, 22 browser KB checks and 4 KB API rejection checks.
+- 42 packaged PowerShell/API checks after a live assessment and saved report.
+- A ZIP extracted with .NET had all 235 payload hashes verified against its final
+  stage. All 156 bundled code files were explicitly given Internet-zone metadata.
+  The distributed CMD launcher started on port 8097, removed DLL blocking metadata,
+  preserved DLL bytes, and left persistent execution policies unchanged.
+- In the packaged live browser workflow, Application record 36451 and System
+  record 36102 (DistributedCOM 10010) each appeared once in chronological timeline
+  order and were highlighted in the summary and timeline. Application coverage
+  retained the provider-resource warning.
+- A live browser lookup found the known installed KB5127694 on the actual source
+  computer, with its 2026-10-14 installation date.
+
+Release gate: the complete Internet browser-download → Explorer extraction →
+normal launcher workflow still requires verification on the exact distributed ZIP.
+An automated Explorer COM extraction attempt did not finish within its timeout;
+the successful packaged startup check used .NET extraction with explicitly applied
+download metadata. This is a regression check, not certification of that full flow.
+Merge and release remain on hold pending that verification. Signing was not requested
+or performed for this unsigned test build.
+
 Verified on Windows PowerShell 5.1 on 2026-11-17. This is a local testing build; verification does not certify production deployment.
 
 ## Completed checks

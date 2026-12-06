@@ -59,6 +59,9 @@ foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $root 'vendor') -Recur
     New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
     Copy-Item -LiteralPath $file.FullName -Destination $target
 }
+# Remove source download metadata from the staged payload without changing bytes/signatures.
+# A browser download can mark the resulting ZIP again; startup handles extracted code.
+Get-ChildItem -LiteralPath $payload -Recurse -File | Unblock-File -ErrorAction Stop
 $scripts = @(Get-ChildItem -LiteralPath $payload -Recurse -File | Where-Object {
     $_.Extension -in '.ps1','.psm1','.psd1' -and
     -not $_.FullName.StartsWith((Join-Path $payload 'vendor') + '\', [StringComparison]::OrdinalIgnoreCase)

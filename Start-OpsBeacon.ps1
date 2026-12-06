@@ -8,6 +8,17 @@ $ErrorActionPreference='Stop'
 if($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -lt 1){throw 'Launch with Windows PowerShell 5.1 (powershell.exe).'}
 if($Port -eq 0){$Port=[int](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json).port}
 if($Port -lt 1024){throw 'Use a port between 1024 and 65535.'}
+# Explorer extraction can propagate a downloaded ZIP's Zone.Identifier to DLLs.
+# Clear that metadata only from this deployment's bundled code before Pode import.
+# The launcher uses a process-local policy; no machine/user policy or trust is changed.
+$codeFiles=@(Get-ChildItem -LiteralPath $PSScriptRoot -File | Where-Object {$_.Extension -in '.ps1','.psm1','.psd1'})
+foreach($folder in @('src','vendor')){
+    $codeFiles+=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $folder) -Recurse -File | Where-Object {$_.Extension -in '.ps1','.psm1','.psd1','.dll'})
+}
+foreach($file in $codeFiles){
+    try{Unblock-File -LiteralPath $file.FullName -ErrorAction Stop}
+    catch{throw "Unable to prepare bundled code '$($file.FullName)' for startup: $($_.Exception.Message)"}
+}
 Import-Module (Join-Path $PSScriptRoot 'vendor/Pode/2.13.4/Pode.psd1') -ErrorAction Stop
 $probe=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,$Port)
 try{$probe.Start()}catch{throw "Port $Port is already in use. Choose -Port with a free port; no process was stopped."}finally{$probe.Stop()}
